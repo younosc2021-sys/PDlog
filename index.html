@@ -64,14 +64,9 @@ button:focus-visible{outline:2px solid #8fb2ff;outline-offset:2px}
 <input id="fi" type="file" accept=".json,application/json" hidden>
 <textarea id="m" class="sheet" readonly tabindex="-1" aria-hidden="true"></textarea>
 <script>
-const $=id=>document.getElementById(id),R=document.documentElement,K='memo-books-v1',G=$('grid'),m=$('m');
-let D,b,s=0,cur=0;
-try{D=JSON.parse(localStorage.getItem(K))}catch(e){}
-if(!D||!Array.isArray(D.books)||!D.books.length)D={sel:0,books:[{name:'수첩 1',pages:['']}]};
-D.sel=Math.min(Math.max(D.sel|0,0),D.books.length-1);
-D.books.forEach(k=>{if(!Array.isArray(k.pages)||!k.pages.length)k.pages=['']});
-const save=()=>{if(b)b.cur=cur;try{localStorage.setItem(K,JSON.stringify(D))}catch(e){alert('저장 공간이 부족해요. 백업 후 정리해 주세요.')}};
-const fits=(t,n=16)=>{m.value=t;return m.scrollHeight<=m.clientHeight*n/16+1};
+const $=id=>document.getElementById(id),R=document.documentElement,K='memo-books-v1',G=$('grid'),m=$('m'),W=640;
+let D,b,s=0,cur=0,P=[],slots=[];
+const fits=t=>{m.value=t;return m.scrollHeight<=m.clientHeight+1};
 function calibrate(){m.style.height='0';m.value='가a\n'.repeat(63)+'가a';const p=m.scrollHeight/64;m.style.height='';if(p>6)R.style.setProperty('--p',p+'px')}
 function layout(){
   const w=G.clientWidth-20,h=G.clientHeight-20,land=w>h*1.1,c=land?4:2,r=land?1:2,av=(w-(c-1)*10)/c;
@@ -81,78 +76,145 @@ function layout(){
   const mw=m.offsetWidth;if(mw>av)R.style.setProperty('--fs',f*av/mw*.98+'px');
   calibrate();
 }
-function info(){$('tt').textContent=b.name;$('pg').textContent=(cur+1)+'쪽 작성 중 · 전체 '+b.pages.length+'쪽';$('pv').disabled=s<=0;$('nx').disabled=s+4>=b.pages.length;const n=b.pages.length,sl=$('sl');sl.max=n;sl.value=cur+1;sl.disabled=n<2;$('sv').textContent=(cur+1)+' / '+n}
-function render(){
-  b=D.books[D.sel];G.textContent='';
-  for(let k=0;k<4;k++){
-    const i=s+k,d=document.createElement('div'),t=document.createElement('textarea'),l=document.createElement('div');
-    d.className='s';t.className='sheet';t.spellcheck=false;l.className='lb';
-    if(i<b.pages.length){t.value=b.pages[i];t.dataset.i=i;l.textContent=(i+1)+'쪽';if(i===cur)l.classList.add('on')}
-    else{t.readOnly=true;t.className+=' e';if(i===b.pages.length){t.placeholder='＋ 눌러서 새 쪽';t.onclick=add}}
-    d.append(t,l);G.append(d);
-  }
-  info();
+/* ---- 쪽 나누기: 수첩은 '구간(secs)'의 연속된 글이고, 쪽은 화면 크기에 맞춰 계산 ---- */
+function cutAt(S,pos){
+  const L=Math.min(S.length-pos,W),c=S.slice(pos,pos+L);
+  if(fits(c))return pos+L;
+  let lo=0,hi=L;while(lo<hi){const q=(lo+hi+1)>>1;fits(c.slice(0,q))?lo=q:hi=q-1}
+  return pos+Math.max(lo,1);
 }
-const focusCur=()=>{const e=G.querySelector('[data-i="'+cur+'"]');if(e)e.focus()};
-function add(){b.pages.push('');cur=b.pages.length-1;s=cur-cur%4;save();render();focusCur()}
-function reflow(i,t){
-  const Q=b.pages;let k=i,cp=i,cc=t.selectionStart,n=0;Q[i]=t.value;
-  while(!fits(Q[k])&&n++<80){
-    const x=Q[k];let lo=0,hi=x.length;
-    while(lo<hi){const q=(lo+hi+1)>>1;fits(x.slice(0,q))?lo=q:hi=q-1}
-    let r=x.slice(lo),cut=0;if(r[0]==='\n'){r=r.slice(1);cut=1}
-    Q[k]=x.slice(0,lo);
-    if(Q[k+1]==='')Q[k+1]=r;else Q.splice(k+1,0,r);
-    if(cp===k&&cc>lo){cp=k+1;cc=Math.max(0,cc-lo-cut)}
-    k++;
+function pagin(S,pos,old,delta,editEnd){
+  const out=[],map=new Map();if(old)old.forEach((q,j)=>map.set(q[0],j));
+  for(;;){
+    if(old&&out.length&&pos>=editEnd){const j=map.get(pos-delta);if(j!==undefined){for(let x=j;x<old.length;x++)out.push([old[x][0]+delta,old[x][1]+delta]);return out}}
+    const e=cutAt(S,pos);out.push([pos,e]);
+    if(e>=S.length)return out;
+    let nx=e;if(S[e]==='\n'){nx=e+1;if(nx>=S.length){out.push([nx,nx]);return out}}
+    pos=nx;
   }
-  if(k===i&&cp===i){save();return}
-  cur=cp;s=cp-cp%4;save();render();
-  const e=G.querySelector('[data-i="'+cp+'"]');if(e){e.focus();e.setSelectionRange(cc,cc)}
 }
-G.addEventListener('input',e=>{const t=e.target,i=t.dataset.i;if(i===undefined)return;b.pages[+i]=t.value;if(!e.isComposing)reflow(+i,t)});
-G.addEventListener('compositionend',e=>{const t=e.target,i=t.dataset.i;if(i!==undefined)setTimeout(()=>reflow(+i,t),0)});
-G.addEventListener('focusin',e=>{const i=e.target.dataset.i;if(i===undefined)return;cur=+i;b.cur=cur;G.querySelectorAll('.lb').forEach((l,k)=>l.classList.toggle('on',s+k===cur));info()});
+function flat(){P=[];b._sp.forEach((arr,si)=>arr.forEach(q=>P.push({s:si,a:q[0],e:q[1]})));b.n=P.length}
+function buildAll(){b._sp=b.secs.map(S=>pagin(S,0));flat()}
+const txt=i=>b.secs[P[i].s].slice(P[i].a,P[i].e);
+/* 예전 형식(쪽 목록) → 새 형식(구간) 변환 */
+function migrate(pg){
+  const out=[pg[0]];
+  for(let i=1;i<pg.length;i++){const p=pg[i-1],n=pg[i];
+    if(n!==''&&!fits(p+'\n'))out[out.length-1]+=(fits(p+n[0])?'\n':'')+n;else out.push(n)}
+  return out;
+}
+function norm(d){
+  if(!d||!Array.isArray(d.books)||!d.books.length)return null;
+  d.books.forEach(k=>{
+    if(!Array.isArray(k.secs))k.secs=migrate(Array.isArray(k.pages)&&k.pages.length?k.pages.map(String):['']);
+    delete k.pages;k.secs=k.secs.map(String);if(!k.secs.length)k.secs=[''];k.name=String(k.name||'수첩')});
+  d.sel=Math.min(Math.max(d.sel|0,0),d.books.length-1);d.v=2;return d;
+}
+const save=()=>{if(b)b.cur=cur;try{localStorage.setItem(K,JSON.stringify(D,(k,v)=>k==='_sp'?undefined:v))}catch(e){alert('저장 공간이 부족해요. 백업 후 정리해 주세요.')}};
+/* ---- 화면 ---- */
+function info(){
+  $('tt').textContent=b.name;$('pg').textContent=(cur+1)+'쪽 작성 중 · 전체 '+P.length+'쪽';
+  $('pv').disabled=s<=0;$('nx').disabled=s+4>=P.length;
+  const n=P.length,sl=$('sl');sl.max=n;sl.value=cur+1;sl.disabled=n<2;$('sv').textContent=(cur+1)+' / '+n;
+}
+function refresh(){
+  slots.forEach((o,k)=>{const i=s+k,t=o.t,l=o.l;
+    if(i<P.length){const v=txt(i);t.dataset.i=i;if(t.value!==v)t.value=v;t.readOnly=false;t.className='sheet';t.placeholder='';l.textContent=(i+1)+'쪽';l.classList.toggle('on',i===cur)}
+    else{t.dataset.i='';if(t.value)t.value='';t.readOnly=true;t.className='sheet e';t.placeholder=i===P.length?'＋ 눌러서 새 쪽':'';l.textContent='';l.classList.remove('on')}
+  });info();
+}
+function place(si,g){
+  let j=-1;for(let x=0;x<P.length;x++){if(P[x].s===si&&P[x].a<=g)j=x;else if(P[x].s>si)break}
+  if(j<0)j=0;const c=Math.min(Math.max(g-P[j].a,0),P[j].e-P[j].a);
+  cur=j;s=j-j%4;refresh();const t=slots[j-s].t;if(document.activeElement!==t)t.focus();t.setSelectionRange(c,c);
+}
+function edit(i,val,c){
+  const pg=P[i];if(!pg)return;const si=pg.s,S=b.secs[si],arr=b._sp[si],k=arr.findIndex(q=>q[0]===pg.a);
+  if(S.slice(pg.a,pg.e)===val){cur=i;save();return}
+  const S2=S.slice(0,pg.a)+val+S.slice(pg.e),from=Math.max(0,k-1);
+  b.secs[si]=S2;
+  b._sp[si]=arr.slice(0,from).concat(pagin(S2,arr[from][0],arr.slice(k+1),S2.length-S.length,pg.a+val.length));
+  flat();place(si,pg.a+c);save();
+}
+function backAt0(i){
+  const pg=P[i],si=pg.s,arr=b._sp[si],k=arr.findIndex(q=>q[0]===pg.a);
+  if(k>0){const S=b.secs[si],S2=S.slice(0,pg.a-1)+S.slice(pg.a);b.secs[si]=S2;
+    b._sp[si]=arr.slice(0,k-1).concat(pagin(S2,arr[k-1][0]));flat();place(si,pg.a-1)}
+  else if(si>0){const pv=b.secs[si-1],cu=b.secs[si],sep=pv&&cu?'\n':'';
+    b.secs.splice(si-1,2,pv+sep+cu);b._sp.splice(si-1,2,pagin(b.secs[si-1],0));flat();place(si-1,pv.length+sep.length)}
+  else return false;
+  save();return true;
+}
+let composing=false;
+function slotEdit(t){if(t.dataset.i==='')return;edit(+t.dataset.i,t.value,t.selectionStart)}
+for(let k=0;k<4;k++){
+  const d=document.createElement('div'),t=document.createElement('textarea'),l=document.createElement('div');
+  d.className='s';t.className='sheet';t.spellcheck=false;l.className='lb';d.append(t,l);G.append(d);slots.push({t,l});
+  t.addEventListener('click',()=>{if(t.classList.contains('e')&&s+k===P.length)add()});
+  t.addEventListener('focusin',()=>{if(t.dataset.i==='')return;cur=+t.dataset.i;slots.forEach((o,x)=>o.l.classList.toggle('on',s+x===cur));info()});
+  t.addEventListener('compositionstart',()=>{composing=true});
+  t.addEventListener('compositionend',()=>{composing=false;setTimeout(()=>slotEdit(t),0)});
+  t.addEventListener('input',e=>{if(e.isComposing||composing)return;slotEdit(t)});
+  const bs=e=>{if(t.dataset.i===''||t.selectionStart!==0||t.selectionEnd!==0)return;if(backAt0(+t.dataset.i))e.preventDefault()};
+  t.addEventListener('keydown',e=>{if(e.key==='Backspace')bs(e)});
+  t.addEventListener('beforeinput',e=>{if(e.inputType==='deleteContentBackward')bs(e)});
+}
+function add(){b.secs.push('');b._sp.push([[0,0]]);flat();place(b.secs.length-1,0);save()}
 $('ad').onclick=add;
-function goPage(n){n=Math.min(Math.max(Math.round(n)||1,1),b.pages.length)-1;cur=n;s=cur-cur%4;save();render()}
-function askPage(){const v=prompt('이동할 쪽 번호 (1 ~ '+b.pages.length+')',cur+1);if(v===null)return;const n=parseInt(v,10);if(isNaN(n)){alert('숫자를 입력해 주세요.');return}goPage(n)}
+$('dl').onclick=()=>{
+  if(!confirm((cur+1)+'쪽을 삭제할까요?'))return;
+  const pg=P[cur],si=pg.s,S=b.secs[si],e=S[pg.e]==='\n'?pg.e+1:pg.e,S2=S.slice(0,pg.a)+S.slice(e);
+  if(S2===''&&b.secs.length>1){b.secs.splice(si,1);b._sp.splice(si,1)}
+  else{b.secs[si]=S2;b._sp[si]=pagin(S2,0)}
+  flat();cur=Math.min(cur,P.length-1);s=cur-cur%4;save();refresh();
+};
+function goPage(n){n=Math.min(Math.max(Math.round(n)||1,1),P.length)-1;cur=n;s=cur-cur%4;save();refresh()}
+function askPage(){const v=prompt('이동할 쪽 번호 (1 ~ '+P.length+')',cur+1);if(v===null)return;const n=parseInt(v,10);if(isNaN(n)){alert('숫자를 입력해 주세요.');return}goPage(n)}
 $('ti').onclick=askPage;
 $('ti').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();askPage()}};
-$('sl').oninput=e=>{$('sv').textContent=e.target.value+' / '+b.pages.length};
+$('sl').oninput=e=>{$('sv').textContent=e.target.value+' / '+P.length};
 $('sl').onchange=e=>goPage(+e.target.value);
-$('dl').onclick=()=>{if(!confirm((cur+1)+'쪽을 삭제할까요?'))return;if(b.pages.length>1){b.pages.splice(cur,1);cur=Math.min(cur,b.pages.length-1);s=cur-cur%4}else b.pages[0]='';save();render()};
-$('pv').onclick=()=>{s=Math.max(0,s-4);cur=s;save();render()};
-$('nx').onclick=()=>{if(s+4<b.pages.length){s+=4;cur=s;save();render()}};
+$('pv').onclick=()=>{s=Math.max(0,s-4);cur=s;save();refresh()};
+$('nx').onclick=()=>{if(s+4<P.length){s+=4;cur=s;save();refresh()}};
+/* ---- 수첩 목록 / 내보내기 / 백업 ---- */
 function dn(text,name,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name.replace(/[\\/:*?"<>|]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 function exp(k){
-  const one=t=>fits(t,1);
+  const pages=[];k.secs.forEach(S=>pagin(S,0).forEach(q=>pages.push(S.slice(q[0],q[1]))));
+  const one=t=>{m.value=t;return m.scrollHeight<=m.clientHeight/16*1+1};
   const wrap=txt=>{const o=[];for(const para of txt.split('\n')){let r=para;if(!r){o.push('');continue}
     while(r){if(one(r)){o.push(r);break}let lo=1,hi=r.length-1;while(lo<hi){const q=(lo+hi+1)>>1;one(r.slice(0,q))?lo=q:hi=q-1}o.push(r.slice(0,lo).trimEnd());r=r.slice(lo)}}return o};
-  dn('\ufeff'+k.pages.map((p,i)=>'— '+(i+1)+'쪽 —\r\n'+wrap(p).join('\r\n')).join('\r\n\r\n'),k.name+'.txt','text/plain;charset=utf-8');
+  dn('﻿'+pages.map((p,i)=>'— '+(i+1)+'쪽 —\r\n'+wrap(p).join('\r\n')).join('\r\n\r\n'),k.name+'.txt','text/plain;charset=utf-8');
 }
-function go(j){D.sel=j;b=D.books[j];cur=Math.min(b.cur|0,b.pages.length-1);s=cur-cur%4;$('list').hidden=true;save();render()}
+function open_(j){D.sel=j;b=D.books[j];buildAll();cur=Math.min(Math.max(b.cur|0,0),P.length-1);s=cur-cur%4}
+function go(j){open_(j);$('list').hidden=true;save();refresh()}
 function showList(){
   const ul=$('ul');ul.textContent='';
   const bt=(t,f)=>{const x=document.createElement('button');x.textContent=t;x.onclick=f;return x};
   D.books.forEach((k,j)=>{
-    const li=document.createElement('li'),a=bt(k.name+' ('+k.pages.length+'쪽)',()=>go(j));if(j===D.sel)a.className='cur';
+    const li=document.createElement('li'),a=bt(k.name+(k.n?' ('+k.n+'쪽)':''),()=>go(j));if(j===D.sel)a.className='cur';
     li.append(a,
       bt('이름',()=>{const n=prompt('수첩 제목',k.name);if(n&&n.trim()){k.name=n.trim();save();showList();info()}}),
       bt('txt',()=>exp(k)),
-      bt('삭제',()=>{if(!confirm('"'+k.name+'" 수첩을 삭제할까요? 되돌릴 수 없어요.'))return;D.books.splice(j,1);if(!D.books.length)D.books.push({name:'수첩 1',pages:['']});if(j<D.sel)D.sel--;D.sel=Math.min(D.sel,D.books.length-1);b=D.books[D.sel];cur=Math.min(b.cur|0,b.pages.length-1);s=cur-cur%4;save();render();showList()}));
+      bt('삭제',()=>{if(!confirm('"'+k.name+'" 수첩을 삭제할까요? 되돌릴 수 없어요.'))return;D.books.splice(j,1);if(!D.books.length)D.books.push({name:'수첩 1',secs:['']});if(j<D.sel)D.sel--;open_(Math.min(D.sel,D.books.length-1));save();refresh();showList()}));
     ul.append(li)});
   $('list').hidden=false;
 }
 $('bk').onclick=showList;$('cl').onclick=()=>{$('list').hidden=true};
-$('nb').onclick=()=>{const n=prompt('새 수첩 제목','수첩 '+(D.books.length+1));if(n&&n.trim()){D.books.push({name:n.trim(),pages:['']});go(D.books.length-1)}};
-$('bu').onclick=()=>dn(JSON.stringify(D),'줄노트-전체백업.json','application/json');
+$('nb').onclick=()=>{const n=prompt('새 수첩 제목','수첩 '+(D.books.length+1));if(n&&n.trim()){D.books.push({name:n.trim(),secs:['']});go(D.books.length-1)}};
+$('bu').onclick=()=>{save();dn(JSON.stringify(D,(k,v)=>k==='_sp'?undefined:v),'줄노트-전체백업.json','application/json')};
 $('rs').onclick=()=>$('fi').click();
-$('fi').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(x=>{try{const d=JSON.parse(x);if(!Array.isArray(d.books)||!d.books.length)throw 0;if(!confirm('백업 파일로 전체를 바꿀까요? 지금 메모는 사라져요.'))return;d.books.forEach(k=>{if(!Array.isArray(k.pages)||!k.pages.length)k.pages=['']});D=d;go(0)}catch(_){alert('올바른 백업 파일이 아니에요.')}})};
-b=D.books[D.sel];cur=Math.min(b.cur|0,b.pages.length-1);s=cur-cur%4;
-layout();render();
-let lw=innerWidth;addEventListener('resize',()=>{if(innerWidth!==lw){lw=innerWidth;layout()}});
-addEventListener('pagehide',save);
-if(document.fonts)document.fonts.ready.then(layout);
+$('fi').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(x=>{let d;try{d=norm(JSON.parse(x))}catch(_){}
+  if(!d){alert('올바른 백업 파일이 아니에요.');return}
+  if(!confirm('백업 파일로 전체를 바꿀까요? 지금 메모는 사라져요.'))return;D=d;go(D.sel)})};
+/* ---- 시작 ---- */
+layout();
+try{D=norm(JSON.parse(localStorage.getItem(K)))}catch(e){}
+if(!D)D={v:2,sel:0,books:[{name:'수첩 1',secs:['']}]};
+open_(D.sel);save();refresh();
+function relayout(){const t=document.activeElement,i=t&&t.dataset?t.dataset.i:'';layout();buildAll();cur=Math.min(cur,P.length-1);s=cur-cur%4;refresh()}
+let lw=innerWidth;addEventListener('resize',()=>{if(innerWidth!==lw){lw=innerWidth;relayout()}});
+addEventListener('pagehide',()=>{const t=document.activeElement;if(t&&t.classList&&t.classList.contains('sheet')&&t.id!=='m')slotEdit(t);save()});
+if(document.fonts)document.fonts.ready.then(relayout);
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'));
 </script>
